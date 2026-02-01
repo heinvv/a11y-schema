@@ -25,6 +25,7 @@ function initializeAll(): void {
 
     // Extract configuration from data attributes
     const config: TabsConfig = {
+      strict: element.getAttribute('data-strict') === 'true',
       activation: element.getAttribute('data-activation') as 'auto' | 'manual' || undefined,
       orientation: element.getAttribute('data-orientation') as 'horizontal' | 'vertical' || undefined,
       loop: element.getAttribute('data-loop') as 'true' | 'false' || undefined,

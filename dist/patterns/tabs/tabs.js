@@ -4,6 +4,42 @@
  * https://www.w3.org/WAI/ARIA/apg/patterns/tabs/
  */
 import { generateId, moveFocus, getNextElement, announce } from '../../core/utils.js';
+const SELECTORS = {
+    TABLIST: '[data-role="tablist"]',
+    TAB: '[data-role="tab"]',
+    PANEL: '[data-role="tabpanel"]',
+    FOCUSABLE_ELEMENTS: 'a, button, input, select, textarea, [tabindex]:not([tabindex="-1"])'
+};
+const ARIA_ATTRIBUTES = {
+    ROLE: 'role',
+    ORIENTATION: 'aria-orientation',
+    SELECTED: 'aria-selected',
+    CONTROLS: 'aria-controls',
+    LABELLEDBY: 'aria-labelledby',
+    TABINDEX: 'tabindex'
+};
+const ROLES = {
+    TABLIST: 'tablist',
+    TAB: 'tab',
+    PANEL: 'tabpanel'
+};
+const CSS_CLASSES = {
+    VERTICAL: 'vertical-tabs'
+};
+const TABINDEX_VALUES = {
+    FOCUSABLE: '0',
+    NOT_FOCUSABLE: '-1'
+};
+const ERROR_MESSAGES = {
+    NO_TABLIST: 'focus-patterns: No tablist found in container',
+    NO_TABS_OR_PANELS: 'focus-patterns: No tabs or panels found',
+    MISMATCH_COUNT: 'focus-patterns: Number of tabs and panels do not match',
+    INVALID_TAB_INDEX: 'focus-patterns: Invalid tab index',
+    MISSING_TAB_ROLE: 'Missing role="tab" on tab element',
+    MISSING_PANEL_ROLE: 'Missing role="tabpanel" on panel element',
+    MISSING_TAB_ID: 'Missing ID on tab element',
+    MISSING_PANEL_ID: 'Missing ID on panel element'
+};
 export class Tabs {
     constructor(container, userConfig = {}) {
         this.tablist = null;
@@ -11,8 +47,8 @@ export class Tabs {
         this.panels = [];
         this.currentIndex = 0;
         this.container = container;
-        // Merge config with defaults
         this.config = {
+            strict: userConfig.strict ?? false,
             activation: userConfig.activation || 'manual',
             orientation: userConfig.orientation || 'horizontal',
             loop: userConfig.loop || 'true',
@@ -23,73 +59,129 @@ export class Tabs {
         this.init();
     }
     init() {
-        // Find tablist
-        this.tablist = this.container.querySelector('[data-role="tablist"]');
+        this.findElements();
+        this.validateElements();
+        this.setupARIA();
+        this.setupEvents();
+        this.selectInitialTab();
+    }
+    findElements() {
+        this.tablist = this.container.querySelector(SELECTORS.TABLIST);
+        this.tabs = Array.from(this.container.querySelectorAll(SELECTORS.TAB));
+        this.panels = Array.from(this.container.querySelectorAll(SELECTORS.PANEL));
+    }
+    validateElements() {
         if (!this.tablist) {
-            console.error('focus-patterns: No tablist found in container');
+            console.error(ERROR_MESSAGES.NO_TABLIST);
             return;
         }
-        // Find all tabs and panels
-        this.tabs = Array.from(this.container.querySelectorAll('[data-role="tab"]'));
-        this.panels = Array.from(this.container.querySelectorAll('[data-role="tabpanel"]'));
         if (this.tabs.length === 0 || this.panels.length === 0) {
-            console.error('focus-patterns: No tabs or panels found');
+            console.error(ERROR_MESSAGES.NO_TABS_OR_PANELS);
             return;
         }
         if (this.tabs.length !== this.panels.length) {
-            console.warn('focus-patterns: Number of tabs and panels do not match');
+            console.warn(ERROR_MESSAGES.MISMATCH_COUNT);
         }
-        // Set up ARIA attributes
-        this.setupARIA();
-        // Set up event listeners
-        this.setupEvents();
-        // Activate first tab
-        this.selectTab(0, false);
     }
     setupARIA() {
         if (!this.tablist)
             return;
-        // Set tablist role and orientation
-        if (!this.tablist.getAttribute('role')) {
-            this.tablist.setAttribute('role', 'tablist');
+        this.setTablistAttributes();
+        this.applyOrientationStyling();
+        if (this.config.strict) {
+            this.setupStrictMode();
         }
-        this.tablist.setAttribute('aria-orientation', this.config.orientation);
-        // Add vertical-tabs class for CSS styling
+        else {
+            this.setupForgivingMode();
+        }
+    }
+    setTablistAttributes() {
+        if (!this.tablist)
+            return;
+        if (!this.tablist.getAttribute(ARIA_ATTRIBUTES.ROLE)) {
+            this.tablist.setAttribute(ARIA_ATTRIBUTES.ROLE, ROLES.TABLIST);
+        }
+        this.tablist.setAttribute(ARIA_ATTRIBUTES.ORIENTATION, this.config.orientation);
+    }
+    applyOrientationStyling() {
+        if (!this.tablist)
+            return;
         if (this.config.orientation === 'vertical') {
-            this.tablist.classList.add('vertical-tabs');
+            this.tablist.classList.add(CSS_CLASSES.VERTICAL);
         }
-        // Set up each tab and panel
+    }
+    setupForgivingMode() {
         this.tabs.forEach((tab, index) => {
             const panel = this.panels[index];
             if (!panel)
                 return;
-            // Generate IDs if needed
-            const tabId = tab.id || generateId(`${this.config.idPrefix}-${index}`);
-            const panelId = panel.id || generateId(`${this.config.idPrefix}-panel-${index}`);
-            tab.id = tabId;
-            panel.id = panelId;
-            // Set tab attributes
-            tab.setAttribute('role', 'tab');
-            tab.setAttribute('aria-controls', panelId);
-            tab.setAttribute('aria-selected', 'false');
-            tab.setAttribute('tabindex', '-1');
-            // Set panel attributes
-            panel.setAttribute('role', 'tabpanel');
-            panel.setAttribute('aria-labelledby', tabId);
-            panel.setAttribute('tabindex', '0');
-            panel.hidden = true;
+            const { tabId, panelId } = this.ensureElementIds(tab, panel, index);
+            this.setStaticAriaAttributes(tab, panel, tabId, panelId);
+            this.setIntelligentTabindex(panel);
+            this.setInitialDynamicAttributes(tab, panel);
         });
+    }
+    setupStrictMode() {
+        this.tabs.forEach((tab, index) => {
+            const panel = this.panels[index];
+            if (!panel)
+                return;
+            this.validateRequiredAttributes(tab, panel);
+            this.setInitialDynamicAttributes(tab, panel);
+        });
+    }
+    ensureElementIds(tab, panel, index) {
+        const tabId = tab.id || generateId(`${this.config.idPrefix}-${index}`);
+        const panelId = panel.id || generateId(`${this.config.idPrefix}-panel-${index}`);
+        tab.id = tabId;
+        panel.id = panelId;
+        return { tabId, panelId };
+    }
+    setStaticAriaAttributes(tab, panel, tabId, panelId) {
+        tab.setAttribute(ARIA_ATTRIBUTES.ROLE, ROLES.TAB);
+        tab.setAttribute(ARIA_ATTRIBUTES.CONTROLS, panelId);
+        panel.setAttribute(ARIA_ATTRIBUTES.ROLE, ROLES.PANEL);
+        panel.setAttribute(ARIA_ATTRIBUTES.LABELLEDBY, tabId);
+    }
+    setIntelligentTabindex(panel) {
+        const hasFocusableContent = panel.querySelector(SELECTORS.FOCUSABLE_ELEMENTS);
+        if (!hasFocusableContent) {
+            panel.setAttribute(ARIA_ATTRIBUTES.TABINDEX, TABINDEX_VALUES.FOCUSABLE);
+        }
+    }
+    setInitialDynamicAttributes(tab, panel) {
+        tab.setAttribute(ARIA_ATTRIBUTES.SELECTED, 'false');
+        tab.setAttribute(ARIA_ATTRIBUTES.TABINDEX, TABINDEX_VALUES.NOT_FOCUSABLE);
+        panel.hidden = true;
+    }
+    validateRequiredAttributes(tab, panel) {
+        if (!tab.getAttribute(ARIA_ATTRIBUTES.ROLE)) {
+            throw new Error(ERROR_MESSAGES.MISSING_TAB_ROLE);
+        }
+        if (!panel.getAttribute(ARIA_ATTRIBUTES.ROLE)) {
+            throw new Error(ERROR_MESSAGES.MISSING_PANEL_ROLE);
+        }
+        if (!tab.id) {
+            throw new Error(ERROR_MESSAGES.MISSING_TAB_ID);
+        }
+        if (!panel.id) {
+            throw new Error(ERROR_MESSAGES.MISSING_PANEL_ID);
+        }
     }
     setupEvents() {
         this.tabs.forEach((tab, index) => {
-            // Click handler
-            tab.addEventListener('click', (e) => {
-                e.preventDefault();
-                this.selectTab(index);
-            });
-            // Keyboard handler
+            tab.addEventListener('click', (e) => this.handleTabClick(e, index));
             tab.addEventListener('keydown', (e) => this.handleKeydown(e, index));
         });
+    }
+    handleTabClick(event, index) {
+        event.preventDefault();
+        this.selectTab(index);
+    }
+    selectInitialTab() {
+        const preselectedIndex = this.tabs.findIndex(tab => tab.getAttribute(ARIA_ATTRIBUTES.SELECTED) === 'true');
+        const initialIndex = preselectedIndex >= 0 ? preselectedIndex : 0;
+        this.selectTab(initialIndex, false);
     }
     handleKeydown(event, currentIndex) {
         const { orientation } = this.config;
@@ -98,16 +190,14 @@ export class Tabs {
         switch (event.key) {
             case 'ArrowLeft':
             case 'ArrowUp':
-                if ((event.key === 'ArrowLeft' && orientation === 'horizontal') ||
-                    (event.key === 'ArrowUp' && orientation === 'vertical')) {
+                if (this.isOrientationMatch(event.key, orientation)) {
                     newIndex = getNextElement(this.tabs, currentIndex, -1, this.config.loop === 'true');
                     handled = true;
                 }
                 break;
             case 'ArrowRight':
             case 'ArrowDown':
-                if ((event.key === 'ArrowRight' && orientation === 'horizontal') ||
-                    (event.key === 'ArrowDown' && orientation === 'vertical')) {
+                if (this.isOrientationMatch(event.key, orientation)) {
                     newIndex = getNextElement(this.tabs, currentIndex, 1, this.config.loop === 'true');
                     handled = true;
                 }
@@ -123,63 +213,63 @@ export class Tabs {
         }
         if (handled) {
             event.preventDefault();
-            // Move focus to new tab
             moveFocus(this.tabs[newIndex]);
-            // Auto-activate if configured
             if (this.config.activation === 'auto') {
                 this.selectTab(newIndex);
             }
         }
     }
-    /**
-     * Select a tab by index
-     */
+    isOrientationMatch(key, orientation) {
+        return ((key === 'ArrowLeft' && orientation === 'horizontal') ||
+            (key === 'ArrowUp' && orientation === 'vertical') ||
+            (key === 'ArrowRight' && orientation === 'horizontal') ||
+            (key === 'ArrowDown' && orientation === 'vertical'));
+    }
     selectTab(index, shouldAnnounce = true) {
-        if (index < 0 || index >= this.tabs.length) {
-            console.warn(`focus-patterns: Invalid tab index ${index}`);
+        if (!this.isValidTabIndex(index)) {
+            console.warn(`${ERROR_MESSAGES.INVALID_TAB_INDEX} ${index}`);
             return;
         }
         const previousIndex = this.currentIndex;
         this.currentIndex = index;
-        // Deactivate all tabs
+        this.updateTabStates(index);
+        this.announceTabChange(index, previousIndex, shouldAnnounce);
+        this.notifyTabChange(index, previousIndex);
+    }
+    isValidTabIndex(index) {
+        return index >= 0 && index < this.tabs.length;
+    }
+    updateTabStates(selectedIndex) {
         this.tabs.forEach((tab, i) => {
             const panel = this.panels[i];
-            const isSelected = i === index;
-            tab.setAttribute('aria-selected', String(isSelected));
-            tab.setAttribute('tabindex', isSelected ? '0' : '-1');
+            const isSelected = i === selectedIndex;
+            tab.setAttribute(ARIA_ATTRIBUTES.SELECTED, String(isSelected));
+            tab.setAttribute(ARIA_ATTRIBUTES.TABINDEX, isSelected ? TABINDEX_VALUES.FOCUSABLE : TABINDEX_VALUES.NOT_FOCUSABLE);
             if (panel) {
                 panel.hidden = !isSelected;
             }
         });
-        // Announce change to screen readers
+    }
+    announceTabChange(index, previousIndex, shouldAnnounce) {
         if (shouldAnnounce && this.config.announceChanges && previousIndex !== index) {
             const tabText = this.tabs[index].textContent || `Tab ${index + 1}`;
             announce(`${tabText} selected`);
         }
-        // Call onChange callback
+    }
+    notifyTabChange(index, previousIndex) {
         if (previousIndex !== index) {
             this.config.onChange(index, this.tabs[index]);
         }
     }
-    /**
-     * Get currently selected tab index
-     */
     getSelectedIndex() {
         return this.currentIndex;
     }
-    /**
-     * Destroy the tabs instance and clean up
-     */
     destroy() {
-        // Remove event listeners (simplified - in production would track and remove specific listeners)
         this.tabs.forEach(tab => {
             const newTab = tab.cloneNode(true);
             tab.parentNode?.replaceChild(newTab, tab);
         });
     }
-    /**
-     * Initialize tabs from an element
-     */
     static init(element, config) {
         return new Tabs(element, config);
     }

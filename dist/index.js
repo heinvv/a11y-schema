@@ -20,6 +20,7 @@ function initializeAll() {
             return;
         // Extract configuration from data attributes
         const config = {
+            strict: element.getAttribute('data-strict') === 'true',
             activation: element.getAttribute('data-activation') || undefined,
             orientation: element.getAttribute('data-orientation') || undefined,
             loop: element.getAttribute('data-loop') || undefined,

@@ -4,17 +4,12 @@
  * https://www.w3.org/WAI/ARIA/apg/patterns/tabs/
  */
 export interface TabsConfig {
-    /** Activation behavior: auto or manual (default: manual) */
+    strict?: boolean;
     activation?: 'auto' | 'manual';
-    /** Orientation: horizontal or vertical (default: horizontal) */
     orientation?: 'horizontal' | 'vertical';
-    /** Whether arrow keys should loop (default: true) */
     loop?: 'true' | 'false';
-    /** Callback when tab changes */
     onChange?: (tabIndex: number, tabElement: HTMLElement) => void;
-    /** ID prefix for generated IDs */
     idPrefix?: string;
-    /** Whether to announce tab changes to screen readers */
     announceChanges?: boolean;
 }
 export declare class Tabs {
@@ -26,24 +21,30 @@ export declare class Tabs {
     private config;
     constructor(container: HTMLElement, userConfig?: TabsConfig);
     private init;
+    private findElements;
+    private validateElements;
     private setupARIA;
+    private setTablistAttributes;
+    private applyOrientationStyling;
+    private setupForgivingMode;
+    private setupStrictMode;
+    private ensureElementIds;
+    private setStaticAriaAttributes;
+    private setIntelligentTabindex;
+    private setInitialDynamicAttributes;
+    private validateRequiredAttributes;
     private setupEvents;
+    private handleTabClick;
+    private selectInitialTab;
     private handleKeydown;
-    /**
-     * Select a tab by index
-     */
+    private isOrientationMatch;
     selectTab(index: number, shouldAnnounce?: boolean): void;
-    /**
-     * Get currently selected tab index
-     */
+    private isValidTabIndex;
+    private updateTabStates;
+    private announceTabChange;
+    private notifyTabChange;
     getSelectedIndex(): number;
-    /**
-     * Destroy the tabs instance and clean up
-     */
     destroy(): void;
-    /**
-     * Initialize tabs from an element
-     */
     static init(element: HTMLElement, config?: TabsConfig): Tabs;
 }
 //# sourceMappingURL=tabs.d.ts.map
